@@ -195,6 +195,70 @@ const locationTests = {
     "Buttock": ["FABER"]
 };
 
+// Prepare an object to map each test name to its primary body region.  This will be
+// populated after regionTestMapping is defined below.  We initialise it empty
+// here so that it can be referenced before population without throwing an
+// error.  The actual mapping is assigned once regionTestMapping is declared.
+const testToRegion = {};
+
+// Global fallback list of tests used when no more region-specific alternatives are available.
+const fallbackTestsList = [
+    "Heel Strike Test", "Sign of the Buttock", "Murphy Sign", "Thompson Test", "Homan's Sign",
+    "Vertebral Artery Test", "Drop Arm Test", "Lachman", "McMurray", "Spurling Test", "Thomas Test"
+];
+
+// Helper to build the HTML for a single recommended test row. Includes a replace button
+// that allows users to cycle to another relevant test. The replace button uses a
+// circular arrow icon (↻) to indicate its function. The regionName is stored
+// as a data attribute on the container element rather than passed around in the markup.
+function buildTestRow(testName, regionName) {
+    const data = testDB[testName] || {};
+    const redIndicator = data.redFlag ? '<span style="color:#d32f2f;font-weight:bold;">•</span> ' : '';
+    return `
+        <input type="checkbox" class="test-check" data-test="${testName}">
+        <span style="flex:1;cursor:pointer;" onclick="event.stopImmediatePropagation(); showTestDetail('${testName}');"><strong>${redIndicator}${testName}</strong></span>
+        <label><input type="radio" name="result_${testName}" value="Positive"> Positive</label>
+        <label><input type="radio" name="result_${testName}" value="Negative"> Negative</label>
+        <button type="button" class="replace-btn" title="Replace test" onclick="replaceTest(this, '${regionName}')">&#x21bb;</button>
+    `;
+}
+
+// Replace the current test with another available test from the same region or the
+// fallback list. This function is triggered when the user clicks the replace
+// button. It accepts the button element and the region name. The region name
+// parameter is primarily used for fallback; if not provided, it will be read
+// from the parent element's data-region attribute.
+function replaceTest(btn, regionName) {
+    const parent = btn.parentNode;
+    // Determine the region for replacement: prefer explicit regionName, otherwise
+    // read from the data-region attribute stored on the parent container.
+    const region = regionName || parent.getAttribute('data-region');
+    // Gather currently displayed test names to avoid duplicates
+    const currentTests = Array.from(document.querySelectorAll('.recommended-test .test-check'))
+        .map(el => el.dataset.test);
+    let candidates = [];
+    // If a region is specified and has a mapping, filter tests not yet in the list
+    if (region && regionTestMapping[region]) {
+        candidates = regionTestMapping[region].filter(t => !currentTests.includes(t));
+    }
+    // If no region-specific tests are available, fall back to the global list
+    if (candidates.length === 0) {
+        candidates = fallbackTestsList.filter(t => !currentTests.includes(t));
+    }
+    // If there are available candidates, replace the current test with the first one
+    if (candidates.length > 0) {
+        const newTest = candidates[0];
+        // Update the region for the new test on the parent container
+        const newRegion = testToRegion[newTest] || '';
+        parent.setAttribute('data-region', newRegion);
+        // Rebuild the inner HTML for this test row
+        parent.innerHTML = buildTestRow(newTest, newRegion);
+    } else {
+        // No alternatives left; notify the user
+        alert(currentLang === 'en' ? 'No more alternative tests available.' : '没有可替换的测试了');
+    }
+}
+
 const testDB = {
     "Spurling Test": { testFor: "Cervical nerve root compression", proc: "Seated, extend and rotate head to symptomatic side then compress.", posLook: "Radiating pain into arm.", meaning: "Cervical radiculopathy." },
     "FABER": { testFor: "Hip and SI joint", proc: "Supine, foot on opposite knee, press down.", posLook: "Pain in hip or SI joint.", meaning: "Hip or SI joint pathology." },
@@ -245,6 +309,13 @@ const regionTestMapping = {
     "Forearm": ["Murphy Sign"],
     "Upper Arm": ["Drop Arm Test"]
 };
+
+// Once the regionTestMapping is defined, populate the testToRegion map.
+Object.entries(regionTestMapping).forEach(([region, tests]) => {
+    tests.forEach(t => {
+        if (!testToRegion[t]) testToRegion[t] = region;
+    });
+});
 function switchLanguage(lang) {
     currentLang = lang;
     document.querySelectorAll('[data-en]').forEach(el => el.textContent = el.getAttribute(`data-${lang}`));
@@ -342,17 +413,16 @@ function updateRecommendations() {
     const finalTests = unique.slice(0, 5);
 
     finalTests.forEach(testName => {
+        // Determine the region for this test using the precomputed mapping.
+        // If testToRegion does not define a region (e.g. fallback test), leave blank.
+        const regionName = testToRegion[testName] || '';
         const div = document.createElement('div');
         div.className = 'recommended-test';
-        const data = testDB[testName] || {};
-        // Add a red indicator for red-flag tests
-        const redIndicator = data.redFlag ? '<span style="color:#d32f2f;font-weight:bold;">•</span> ' : '';
-        div.innerHTML = `
-            <input type="checkbox" class="test-check" data-test="${testName}">
-            <span style="flex:1;cursor:pointer;" onclick="event.stopImmediatePropagation(); showTestDetail('${testName}');"><strong>${redIndicator}${testName}</strong></span>
-            <label><input type="radio" name="result_${testName}" value="Positive"> Positive</label>
-            <label><input type="radio" name="result_${testName}" value="Negative"> Negative</label>
-        `;
+        // Store the region on the element so replaceTest can read it if needed.
+        div.setAttribute('data-region', regionName);
+        // Build the row markup using the helper. This includes the test checkbox,
+        // clickable name that opens details, radio buttons for result, and the replace button.
+        div.innerHTML = buildTestRow(testName, regionName);
         container.appendChild(div);
     });
 }
